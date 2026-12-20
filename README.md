@@ -15,6 +15,9 @@ Go to Settings
 Host: `example.org/sholi/api.php`  
 Authentication : Enter the API key defined during the backend installation.
 
+Scanning QR codes or barcodes (quick setup, adding items) needs the ZXing app "Barcode Scanner":
+[BarcodeScanner-4.7.8.apk](https://github.com/zxing/zxing/releases/download/BS-4.7.8/BarcodeScanner-4.7.8.apk)
+
 ### Changelog
 
 #### Version 1.6 (Matthias Goebl)
