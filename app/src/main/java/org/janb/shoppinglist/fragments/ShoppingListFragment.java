@@ -11,6 +11,8 @@ import android.media.Image;
 import android.os.Bundle;
 import android.os.Handler;
 import android.preference.PreferenceManager;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.support.annotation.NonNull;
 import android.support.v4.widget.SwipeRefreshLayout;
 import android.support.v7.app.AppCompatActivity;
@@ -21,6 +23,7 @@ import android.view.MenuInflater;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.AbsListView;
 import android.widget.AdapterView;
@@ -77,6 +80,7 @@ public class ShoppingListFragment extends ListFragment implements SwipeRefreshLa
     private PredictionDbAdapterItem dbHelperItem;
     private AutoCompleteTextView dialog_add_custom_what;
     private AutoCompleteTextView dialog_add_custom_category;
+    private EditText searchField;
 
     public ShoppingListFragment() {
     }
@@ -99,7 +103,7 @@ public class ShoppingListFragment extends ListFragment implements SwipeRefreshLa
         mListView.setOnItemLongClickListener(new AdapterView.OnItemLongClickListener() {
             @Override
             public boolean onItemLongClick(AdapterView<?> adapterView, View view, int position, long l) {
-                final ShoppingListItem item = ShoppingListItemList.get(position);
+                final ShoppingListItem item = mAdapter.getItem(position);
                 openedItem = item;
                 dialog = new MaterialDialog.Builder(getActivity())
                         .customView(R.layout.dialog_update_item, true)
@@ -164,6 +168,7 @@ public class ShoppingListFragment extends ListFragment implements SwipeRefreshLa
         action_b.setAlpha(0.7f);
         mAdapter = new ShoppingListAdapter(getActivity(), ShoppingListItemList, hideChecked);
         setListAdapter(mAdapter);
+        setupSearch(rootView);
         getList();
         return rootView;
     }
@@ -233,7 +238,7 @@ public class ShoppingListFragment extends ListFragment implements SwipeRefreshLa
     @Override
     public void onListItemClick(ListView l, View view, final int position, long id) {
         super.onListItemClick(l, view, position, id);
-        ShoppingListItem clickedItem = ShoppingListItemList.get(position);
+        ShoppingListItem clickedItem = mAdapter.getItem(position);
         if (clickedItem.getItemTitle().contains("***")) {
             return;
         }
@@ -365,9 +370,64 @@ public class ShoppingListFragment extends ListFragment implements SwipeRefreshLa
         prefs.edit().putString("cached_list", json).apply();
 
         mAdapter.notifyDataSetChanged();
-        if(mAdapter.isEmpty()){
+        updateEmptyText();
+    }
+
+    private void updateEmptyText() {
+        if (mAdapter.isFiltering()) {
+            setEmptyText(getResources().getString(R.string.search_no_matches));
+        } else if (ShoppingListItemList.isEmpty()) {
             setEmptyText(getResources().getString(R.string.empty_view_list));
         }
+    }
+
+    private void setupSearch(View rootView) {
+        searchField = (EditText) rootView.findViewById(R.id.list_search);
+        final ImageButton clearButton = (ImageButton) rootView.findViewById(R.id.list_search_clear);
+        searchField.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                clearButton.setVisibility(s.length() > 0 ? View.VISIBLE : View.GONE);
+                mAdapter.setFilter(s.toString());
+                mAdapter.notifyDataSetChanged();
+                updateEmptyText();
+            }
+        });
+        searchField.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override
+            public boolean onEditorAction(TextView v, int actionId, android.view.KeyEvent event) {
+                if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                    hideSearchKeyboard();
+                    return true;
+                }
+                return false;
+            }
+        });
+        clearButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                clearSearch();
+            }
+        });
+    }
+
+    private void clearSearch() {
+        searchField.setText("");
+        hideSearchKeyboard();
+    }
+
+    private void hideSearchKeyboard() {
+        InputMethodManager imm = (InputMethodManager) context.getSystemService(Context.INPUT_METHOD_SERVICE);
+        imm.hideSoftInputFromWindow(searchField.getWindowToken(), 0);
+        searchField.clearFocus();
     }
 
     //Errors thrown by app and api
@@ -646,6 +706,11 @@ public class ShoppingListFragment extends ListFragment implements SwipeRefreshLa
 
     @Override
     public boolean onBackPressed() {
+        // First back press clears an active search
+        if (searchField != null && searchField.length() > 0) {
+            clearSearch();
+            return true;
+        }
         //always
         if (true) {
             //exit app

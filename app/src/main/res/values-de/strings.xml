@@ -64,4 +64,7 @@
     <string name="preferences_action_generate_qr">QR Code anzeigen</string>
     <string name="toast_qr_missing_values">Kann QR Code nicht anzeigen. Host oder Auth nicht eingestellt.</string>
     <string name="error_response_format">Die Antwort des Servers ist nicht verständlich:</string>
+    <string name="search_hint">Einträge suchen</string>
+    <string name="search_clear">Suche löschen</string>
+    <string name="search_no_matches">Keine passenden Einträge</string>
 </resources>

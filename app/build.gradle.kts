@@ -23,8 +23,8 @@ android {
         applicationId = "org.janb.shoppinglist"
         minSdk = 21
         targetSdk = 37
-        versionCode = 6
-        versionName = "1.5"
+        versionCode = 7
+        versionName = "1.6"
     }
 
     // Release signing: ANDROID_KEYSTORE is the keystore file, ANDROID_KEYPROPS a
