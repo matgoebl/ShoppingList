@@ -81,4 +81,7 @@
     <string name="GITHUB_RELEASE_URL" translatable="false">https://api.github.com/repos/GroundApps/ShoppingList_Backend/releases/latest</string>
     <string name="error_response_format">The response did not make sense:</string>
     <string name="add_custom_category">Category</string>
+    <string name="search_hint">Search items</string>
+    <string name="search_clear">Clear search</string>
+    <string name="search_no_matches">No matching items</string>
 </resources>

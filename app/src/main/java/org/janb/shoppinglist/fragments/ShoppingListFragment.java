@@ -9,7 +9,10 @@ import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.media.Image;
 import android.os.Bundle;
+import android.os.Handler;
 import android.preference.PreferenceManager;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.support.annotation.NonNull;
 import android.support.v4.widget.SwipeRefreshLayout;
 import android.support.v7.app.AppCompatActivity;
@@ -20,6 +23,7 @@ import android.view.MenuInflater;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.AbsListView;
 import android.widget.AdapterView;
@@ -45,6 +49,7 @@ import org.janb.shoppinglist.R;
 import org.janb.shoppinglist.api.ListAPI;
 import org.janb.shoppinglist.api.ResponseHelper;
 import org.janb.shoppinglist.api.ResultsListener;
+import org.janb.shoppinglist.api.BackPressedListener;
 import org.janb.shoppinglist.model.PredictionDbAdapterItem;
 import org.janb.shoppinglist.model.ShoppingListAdapter;
 import org.janb.shoppinglist.model.ShoppingListItem;
@@ -55,7 +60,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 
-public class ShoppingListFragment extends ListFragment implements SwipeRefreshLayout.OnRefreshListener, ResultsListener, View.OnClickListener {
+public class ShoppingListFragment extends ListFragment implements SwipeRefreshLayout.OnRefreshListener, ResultsListener, View.OnClickListener, BackPressedListener {
 
     ShoppingListAdapter mAdapter;
     private ListView mListView;
@@ -75,6 +80,7 @@ public class ShoppingListFragment extends ListFragment implements SwipeRefreshLa
     private PredictionDbAdapterItem dbHelperItem;
     private AutoCompleteTextView dialog_add_custom_what;
     private AutoCompleteTextView dialog_add_custom_category;
+    private EditText searchField;
 
     public ShoppingListFragment() {
     }
@@ -97,7 +103,7 @@ public class ShoppingListFragment extends ListFragment implements SwipeRefreshLa
         mListView.setOnItemLongClickListener(new AdapterView.OnItemLongClickListener() {
             @Override
             public boolean onItemLongClick(AdapterView<?> adapterView, View view, int position, long l) {
-                final ShoppingListItem item = ShoppingListItemList.get(position);
+                final ShoppingListItem item = mAdapter.getItem(position);
                 openedItem = item;
                 dialog = new MaterialDialog.Builder(getActivity())
                         .customView(R.layout.dialog_update_item, true)
@@ -128,7 +134,7 @@ public class ShoppingListFragment extends ListFragment implements SwipeRefreshLa
                 del.setOnClickListener(ref);
                 if(getFavorites().contains(item.getItemTitle())){
                     isFavorite = true;
-                    fav.setShadowLayer(15f, 0, 0, getResources().getColor(R.color.material_deep_teal_500));
+                    fav.setShadowLayer(15f, 0, 0, getResources().getColor(android.support.v7.appcompat.R.color.material_deep_teal_500));
                 }
                 return true;
             }
@@ -162,6 +168,7 @@ public class ShoppingListFragment extends ListFragment implements SwipeRefreshLa
         action_b.setAlpha(0.7f);
         mAdapter = new ShoppingListAdapter(getActivity(), ShoppingListItemList, hideChecked);
         setListAdapter(mAdapter);
+        setupSearch(rootView);
         getList();
         return rootView;
     }
@@ -231,7 +238,7 @@ public class ShoppingListFragment extends ListFragment implements SwipeRefreshLa
     @Override
     public void onListItemClick(ListView l, View view, final int position, long id) {
         super.onListItemClick(l, view, position, id);
-        ShoppingListItem clickedItem = ShoppingListItemList.get(position);
+        ShoppingListItem clickedItem = mAdapter.getItem(position);
         if (clickedItem.getItemTitle().contains("***")) {
             return;
         }
@@ -363,9 +370,64 @@ public class ShoppingListFragment extends ListFragment implements SwipeRefreshLa
         prefs.edit().putString("cached_list", json).apply();
 
         mAdapter.notifyDataSetChanged();
-        if(mAdapter.isEmpty()){
+        updateEmptyText();
+    }
+
+    private void updateEmptyText() {
+        if (mAdapter.isFiltering()) {
+            setEmptyText(getResources().getString(R.string.search_no_matches));
+        } else if (ShoppingListItemList.isEmpty()) {
             setEmptyText(getResources().getString(R.string.empty_view_list));
         }
+    }
+
+    private void setupSearch(View rootView) {
+        searchField = (EditText) rootView.findViewById(R.id.list_search);
+        final ImageButton clearButton = (ImageButton) rootView.findViewById(R.id.list_search_clear);
+        searchField.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                clearButton.setVisibility(s.length() > 0 ? View.VISIBLE : View.GONE);
+                mAdapter.setFilter(s.toString());
+                mAdapter.notifyDataSetChanged();
+                updateEmptyText();
+            }
+        });
+        searchField.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override
+            public boolean onEditorAction(TextView v, int actionId, android.view.KeyEvent event) {
+                if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                    hideSearchKeyboard();
+                    return true;
+                }
+                return false;
+            }
+        });
+        clearButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                clearSearch();
+            }
+        });
+    }
+
+    private void clearSearch() {
+        searchField.setText("");
+        hideSearchKeyboard();
+    }
+
+    private void hideSearchKeyboard() {
+        InputMethodManager imm = (InputMethodManager) context.getSystemService(Context.INPUT_METHOD_SERVICE);
+        imm.hideSoftInputFromWindow(searchField.getWindowToken(), 0);
+        searchField.clearFocus();
     }
 
     //Errors thrown by app and api
@@ -409,125 +471,117 @@ public class ShoppingListFragment extends ListFragment implements SwipeRefreshLa
 
     @Override
     public void onClick(View view) {
-        switch(view.getId()){
-            case R.id.main_action_a:
-                final InputMethodManager imm = (InputMethodManager) context.getSystemService(Context.INPUT_METHOD_SERVICE);
-                action_main.collapse();
-                dbHelperItem = new PredictionDbAdapterItem(context);
-                dbHelperItem.open();
+        final int id = view.getId();
+        if (id == R.id.main_action_a) {
+            final InputMethodManager imm = (InputMethodManager) context.getSystemService(Context.INPUT_METHOD_SERVICE);
+            action_main.collapse();
+            dbHelperItem = new PredictionDbAdapterItem(context);
+            dbHelperItem.open();
 
-                dialog = new MaterialDialog.Builder(getActivity())
-                        .customView(R.layout.dialog_add_custom, true)
-                        .positiveText(getResources().getString(R.string.ok))
-                        .negativeText(getResources().getString(R.string.cancel))
-                                .callback(new MaterialDialog.ButtonCallback() {
-                                    @Override
-                                    public void onPositive(MaterialDialog dialog) {
-                                        TextView dialog_add_custom_how_much = (TextView) dialog.findViewById(R.id.dialog_add_count);
-                                        imm.hideSoftInputFromWindow(dialog_add_custom_what.getWindowToken(), 0);
-                                        if (!dialog_add_custom_what.getText().toString().isEmpty()) {
-                                            saveItem(dialog_add_custom_what.getText().toString(), dialog_add_custom_how_much.getText().toString(), "false");
-                                            dbHelperItem.addPrediction(dialog_add_custom_what.getText().toString());
-                                            if (isFavorite) {
-                                                addToFavorites(dialog_add_custom_what.getText().toString());
-                                                isFavorite = false;
-                                            }
+            dialog = new MaterialDialog.Builder(getActivity())
+                    .customView(R.layout.dialog_add_custom, true)
+                    .positiveText(getResources().getString(R.string.ok))
+                    .negativeText(getResources().getString(R.string.cancel))
+                            .callback(new MaterialDialog.ButtonCallback() {
+                                @Override
+                                public void onPositive(MaterialDialog dialog) {
+                                    TextView dialog_add_custom_how_much = (TextView) dialog.findViewById(R.id.dialog_add_count);
+                                    imm.hideSoftInputFromWindow(dialog_add_custom_what.getWindowToken(), 0);
+                                    if (!dialog_add_custom_what.getText().toString().isEmpty()) {
+                                        saveItem(dialog_add_custom_what.getText().toString(), dialog_add_custom_how_much.getText().toString(), "false");
+                                        dbHelperItem.addPrediction(dialog_add_custom_what.getText().toString());
+                                        if (isFavorite) {
+                                            addToFavorites(dialog_add_custom_what.getText().toString());
+                                            isFavorite = false;
                                         }
-                                        dbHelperItem.close();
                                     }
-                                    @Override
-                                    public void onNegative(MaterialDialog dialog) {
-                                        imm.hideSoftInputFromWindow(dialog_add_custom_what.getWindowToken(), 0);
-                                        dbHelperItem.close();
-                                    }
-                                })
-                                .show();
-
-                PredictionAdapter adapter = new PredictionAdapter(dbHelperItem);
-                dialog_add_custom_what = (AutoCompleteTextView) dialog.findViewById(R.id.dialog_add_what);
-                dialog_add_custom_what.setAdapter(adapter);
-                dialog_add_custom_what.setOnItemClickListener(adapter);
-                dialog_add_custom_what.setFocusable(true);
-                dialog_add_custom_what.requestFocus();
-                imm.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0);
-                dialog.findViewById(R.id.dialog_add_favorite).setOnClickListener(this);
-                break;
-            case R.id.main_action_b:
-                final List<String> favorites = getFavorites();
-                if (favorites.isEmpty()){
-                    Toast.makeText(context, getResources().getString(R.string.toast_no_favorites), Toast.LENGTH_SHORT).show();
-                    return;
-                }
-                final String[] simpleArray = new String[ favorites.size() ];
-                favorites.toArray(simpleArray);
-                action_main.collapse();
-                dialog = new MaterialDialog.Builder(getActivity())
-                        .items(simpleArray)
-                        .itemsCallbackMultiChoice(null, new MaterialDialog.ListCallbackMultiChoice() {
-
-                            @Override
-                            public boolean onSelection(MaterialDialog materialDialog, Integer[] selectedItems, CharSequence[] charSequences) {
-                                if(selectedItems.length > 0) {
-                                    List<ShoppingListItem> itemList = new ArrayList<>();
-                                    int i = 0;
-                                    for (int selectedItem : selectedItems) {
-                                        itemList.add(i++, new ShoppingListItem(favorites.get(selectedItem), 1));
-                                    }
-                                    Gson gson = new Gson();
-                                    saveMultiple(gson.toJson(itemList));
+                                    dbHelperItem.close();
                                 }
-                                return true;
+                                @Override
+                                public void onNegative(MaterialDialog dialog) {
+                                    imm.hideSoftInputFromWindow(dialog_add_custom_what.getWindowToken(), 0);
+                                    dbHelperItem.close();
+                                }
+                            })
+                            .show();
+
+            PredictionAdapter adapter = new PredictionAdapter(dbHelperItem);
+            dialog_add_custom_what = (AutoCompleteTextView) dialog.findViewById(R.id.dialog_add_what);
+            dialog_add_custom_what.setAdapter(adapter);
+            dialog_add_custom_what.setOnItemClickListener(adapter);
+            dialog_add_custom_what.setFocusable(true);
+            dialog_add_custom_what.requestFocus();
+            imm.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0);
+            dialog.findViewById(R.id.dialog_add_favorite).setOnClickListener(this);
+        } else if (id == R.id.main_action_b) {
+            final List<String> favorites = getFavorites();
+            if (favorites.isEmpty()){
+                Toast.makeText(context, getResources().getString(R.string.toast_no_favorites), Toast.LENGTH_SHORT).show();
+                return;
+            }
+            final String[] simpleArray = new String[ favorites.size() ];
+            favorites.toArray(simpleArray);
+            action_main.collapse();
+            dialog = new MaterialDialog.Builder(getActivity())
+                    .items(simpleArray)
+                    .itemsCallbackMultiChoice(null, new MaterialDialog.ListCallbackMultiChoice() {
+
+                        @Override
+                        public boolean onSelection(MaterialDialog materialDialog, Integer[] selectedItems, CharSequence[] charSequences) {
+                            if(selectedItems.length > 0) {
+                                List<ShoppingListItem> itemList = new ArrayList<>();
+                                int i = 0;
+                                for (int selectedItem : selectedItems) {
+                                    itemList.add(i++, new ShoppingListItem(favorites.get(selectedItem), 1));
+                                }
+                                Gson gson = new Gson();
+                                saveMultiple(gson.toJson(itemList));
                             }
-                        })
-                        .positiveText(getResources().getString(R.string.ok))
-                        .show();
-                break;
-            case R.id.main_action_c:
-                action_main.collapse();
-                SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(getActivity());
-                int cameraId = prefs.getBoolean("scanQRfront", false) ? 1 : 0;
-                IntentIntegrator integrator = new IntentIntegrator(this);
-                integrator.initiateScan(cameraId);
-                break;
-            case R.id.dialog_add_favorite:
-                TextView favoriteAdd = (TextView)dialog.findViewById(R.id.dialog_add_favorite);
-                if (isFavorite){
-                    isFavorite = false;
-                    favoriteAdd.setShadowLayer(0, 0, 0, 0);
-                } else {
-                    isFavorite = true;
-                    favoriteAdd.setShadowLayer(15f, 0, 0, getResources().getColor(R.color.material_deep_teal_500));
-                }
-                break;
-            case R.id.dialog_update_favorite:
-                TextView favoriteUpdate = (TextView)dialog.findViewById(R.id.dialog_update_favorite);
-                if (isFavorite){
-                    isFavorite = false;
-                    favoriteUpdate.setShadowLayer(0, 0, 0, 0);
-                    removeFromFavorites(openedItem.getItemTitle());
-                } else {
-                    isFavorite = true;
-                    favoriteUpdate.setShadowLayer(15f, 0, 0, getResources().getColor(R.color.material_deep_teal_500));
-                    addToFavorites(openedItem.getItemTitle());
-                }
-                break;
-            case R.id.dialog_update_delete:
-                List<ShoppingListItem> delItems = new ArrayList();
-                delItems.add(0 , new ShoppingListItem(openedItem.getItemTitle(), 1));
-                Gson gson = new Gson();
-                deleteMultiple(gson.toJson(delItems));
-                dialog.dismiss();
-                break;
-            case R.id.dialog_update_minus:
-                if(!dialogCount.getText().toString().equals("1")) {
-                    dialogCount = (EditText) dialog.findViewById(R.id.dialog_update_count);
-                    dialogCount.setText(String.valueOf(Integer.valueOf(dialogCount.getText().toString()) - 1));
-                }
-                break;
-            case R.id.dialog_update_plus:
+                            return true;
+                        }
+                    })
+                    .positiveText(getResources().getString(R.string.ok))
+                    .show();
+        } else if (id == R.id.main_action_c) {
+            action_main.collapse();
+            SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(getActivity());
+            int cameraId = prefs.getBoolean("scanQRfront", false) ? 1 : 0;
+            IntentIntegrator integrator = new IntentIntegrator(this);
+            integrator.initiateScan(cameraId);
+        } else if (id == R.id.dialog_add_favorite) {
+            TextView favoriteAdd = (TextView)dialog.findViewById(R.id.dialog_add_favorite);
+            if (isFavorite){
+                isFavorite = false;
+                favoriteAdd.setShadowLayer(0, 0, 0, 0);
+            } else {
+                isFavorite = true;
+                favoriteAdd.setShadowLayer(15f, 0, 0, getResources().getColor(android.support.v7.appcompat.R.color.material_deep_teal_500));
+            }
+        } else if (id == R.id.dialog_update_favorite) {
+            TextView favoriteUpdate = (TextView)dialog.findViewById(R.id.dialog_update_favorite);
+            if (isFavorite){
+                isFavorite = false;
+                favoriteUpdate.setShadowLayer(0, 0, 0, 0);
+                removeFromFavorites(openedItem.getItemTitle());
+            } else {
+                isFavorite = true;
+                favoriteUpdate.setShadowLayer(15f, 0, 0, getResources().getColor(android.support.v7.appcompat.R.color.material_deep_teal_500));
+                addToFavorites(openedItem.getItemTitle());
+            }
+        } else if (id == R.id.dialog_update_delete) {
+            List<ShoppingListItem> delItems = new ArrayList();
+            delItems.add(0 , new ShoppingListItem(openedItem.getItemTitle(), 1));
+            Gson gson = new Gson();
+            deleteMultiple(gson.toJson(delItems));
+            dialog.dismiss();
+        } else if (id == R.id.dialog_update_minus) {
+            if(!dialogCount.getText().toString().equals("1")) {
                 dialogCount = (EditText) dialog.findViewById(R.id.dialog_update_count);
-                dialogCount.setText(String.valueOf(Integer.valueOf(dialogCount.getText().toString())+1));
-                break;
+                dialogCount.setText(String.valueOf(Integer.valueOf(dialogCount.getText().toString()) - 1));
+            }
+        } else if (id == R.id.dialog_update_plus) {
+            dialogCount = (EditText) dialog.findViewById(R.id.dialog_update_count);
+            dialogCount.setText(String.valueOf(Integer.valueOf(dialogCount.getText().toString())+1));
         }
     }
 
@@ -596,60 +650,76 @@ public class ShoppingListFragment extends ListFragment implements SwipeRefreshLa
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
         List<ShoppingListItem> delItems = new ArrayList();
-        switch (item.getItemId()) {
-            case R.id.action_hidechecked:
-                hideChecked = !hideChecked;
-                mAdapter.setHideChecked(hideChecked);
-                mAdapter.notifyDataSetChanged();
-                return true;
-            case R.id.action_clearlist:
-                int i = 0;
-                for(ShoppingListItem SLitem:ShoppingListItemList){
-                    if(SLitem.isChecked()){
-                        delItems.add(i++ , new ShoppingListItem(SLitem.getItemTitle(), 1));
-                    }
+        final int id = item.getItemId();
+        if (id == R.id.action_hidechecked) {
+            hideChecked = !hideChecked;
+            mAdapter.setHideChecked(hideChecked);
+            mAdapter.notifyDataSetChanged();
+            return true;
+        } else if (id == R.id.action_clearlist) {
+            int i = 0;
+            for(ShoppingListItem SLitem:ShoppingListItemList){
+                if(SLitem.isChecked()){
+                    delItems.add(i++ , new ShoppingListItem(SLitem.getItemTitle(), 1));
                 }
-                if(delItems.isEmpty()){
-                    dialog = new MaterialDialog.Builder(getActivity())
-                            .content(R.string.dialog_clear_confirm)
-                            .positiveText(getResources().getString(R.string.ok))
-                            .negativeText(getResources().getString(R.string.cancel))
-                            .callback(new MaterialDialog.ButtonCallback() {
-                                @Override
-                                public void onPositive(MaterialDialog dialog) {
-                                    clearList();
-                                }
-                            })
-                            .show();
+            }
+            if(delItems.isEmpty()){
+                dialog = new MaterialDialog.Builder(getActivity())
+                        .content(R.string.dialog_clear_confirm)
+                        .positiveText(getResources().getString(R.string.ok))
+                        .negativeText(getResources().getString(R.string.cancel))
+                        .callback(new MaterialDialog.ButtonCallback() {
+                            @Override
+                            public void onPositive(MaterialDialog dialog) {
+                                clearList();
+                            }
+                        })
+                        .show();
+            } else {
+                Gson gson = new Gson();
+                deleteMultiple(gson.toJson(delItems));
+            }
+            return true;
+        } else if (id == R.id.action_share) {
+            Intent sendIntent = new Intent();
+            sendIntent.setAction(Intent.ACTION_SEND);
+            StringBuilder sb = new StringBuilder();
+            for(ShoppingListItem listItem:ShoppingListItemList){
+                if(listItem.isChecked()){
+                    sb.append("[ X ]\t");
                 } else {
-                    Gson gson = new Gson();
-                    deleteMultiple(gson.toJson(delItems));
+                    sb.append("[   ]\t");
                 }
-                return true;
-            case R.id.action_share:
-                Intent sendIntent = new Intent();
-                sendIntent.setAction(Intent.ACTION_SEND);
-                StringBuilder sb = new StringBuilder();
-                for(ShoppingListItem listItem:ShoppingListItemList){
-                    if(listItem.isChecked()){
-                        sb.append("[ X ]\t");
-                    } else {
-                        sb.append("[   ]\t");
-                    }
-                    sb.append(listItem.getItemTitle());
-                    sb.append("\t\t");
-                    sb.append(listItem.getItemCount());
-                    sb.append("\n");
-                }
-                sendIntent.putExtra(Intent.EXTRA_TEXT, sb.toString());
-                sendIntent.setType("text/plain");
-                startActivity(sendIntent);
-                break;
-            default:
-                break;
+                sb.append(listItem.getItemTitle());
+                sb.append("\t\t");
+                sb.append(listItem.getItemCount());
+                sb.append("\n");
+            }
+            sendIntent.putExtra(Intent.EXTRA_TEXT, sb.toString());
+            sendIntent.setType("text/plain");
+            startActivity(sendIntent);
+        } else {
         }
 
         return true;
+    }
+
+    @Override
+    public boolean onBackPressed() {
+        // First back press clears an active search
+        if (searchField != null && searchField.length() > 0) {
+            clearSearch();
+            return true;
+        }
+        //always
+        if (true) {
+            //exit app
+            getActivity().finishAffinity();
+            //action not popBackStack
+            return true;
+        } else {
+            return false;
+        }
     }
 
     class PredictionAdapter extends CursorAdapter

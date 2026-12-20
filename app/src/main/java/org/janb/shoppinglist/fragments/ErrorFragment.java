@@ -63,22 +63,20 @@ public class ErrorFragment extends Fragment implements View.OnClickListener {
     public void onClick(View view) {
         android.app.FragmentManager fragmentManager = getFragmentManager();
         FragmentTransaction transaction = fragmentManager.beginTransaction();
-        switch (view.getId()) {
-            case R.id.error_btn_retry:
-                ShoppingListFragment listFR = new ShoppingListFragment();
-                transaction.replace(R.id.fragment_container, listFR);
-                transaction.addToBackStack(null);
-                transaction.commit();
-                break;
-            case R.id.error_btn_cache:
-                CacheListFragment cacheFR = new CacheListFragment();
-                transaction.replace(R.id.fragment_container, cacheFR, "CACHE_FRAGMENT");
-                transaction.addToBackStack(null);
-                transaction.commit();
-                break;
-            case R.id.error_btn_settings:
-                Intent intent = new Intent(getActivity(), SettingsActivity.class);
-                startActivity(intent);
+        final int id = view.getId();
+        if (id == R.id.error_btn_retry) {
+            ShoppingListFragment listFR = new ShoppingListFragment();
+            transaction.replace(R.id.fragment_container, listFR);
+            transaction.addToBackStack(null);
+            transaction.commit();
+        } else if (id == R.id.error_btn_cache) {
+            CacheListFragment cacheFR = new CacheListFragment();
+            transaction.replace(R.id.fragment_container, cacheFR, "CACHE_FRAGMENT");
+            transaction.addToBackStack(null);
+            transaction.commit();
+        } else if (id == R.id.error_btn_settings) {
+            Intent intent = new Intent(getActivity(), SettingsActivity.class);
+            startActivity(intent);
 
         }
     }
